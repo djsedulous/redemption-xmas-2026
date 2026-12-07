@@ -13,6 +13,14 @@
 <noscript><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&display=swap" rel="stylesheet"></noscript>
 <script>
   // ↓↓↓ Посилання веб-застосунку Apps Script (те саме, що в checkin.html)
+  // ↓↓↓ Cloudflare Turnstile: Site Key (публічний ключ). Порожньо — перевірка вимкнена.
+  window.TURNSTILE_SITEKEY = '';
+  if (window.TURNSTILE_SITEKEY) {
+    const ts = document.createElement('script');
+    ts.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
+    ts.async = true; ts.defer = true;
+    document.head.appendChild(ts);
+  }
   window.API_URL = 'https://script.google.com/macros/s/AKfycbyS9SgAQc1RNQRMpka1EFERbL5ItSfs-oaFxxe9ebSno6tWE3Oipy482GXo2eUb_M_3/exec';
   // Запити стартують одразу, ще до побудови сторінки
   window.EARLY = {
@@ -207,6 +215,10 @@
   .updating { animation: pulse 1s ease-in-out infinite; }
   .age { margin: 10px 0 0; font-weight: 800; color: var(--ink); }
   .age-hint { color: var(--muted); font-size: 14px; margin: -2px 0 8px; }
+  .captcha { margin-top: 14px; }
+  .captcha:empty { display: none; }
+  .ticket-kids { margin: 12px 0 0; font-weight: 800; font-size: 18px; color: #1D2748; }
+  .ticket-kids .in { display: block; font-size: 14px; color: #137A45; margin-top: 2px; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
@@ -232,6 +244,7 @@
     <form id="phoneForm" novalidate>
       <label for="phone">Номер телефону</label>
       <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0XX XXX XX XX" required>
+      <div class="captcha" id="captcha"></div>
       <button type="submit" class="primary" id="continueBtn">Продовжити</button>
       <div class="error" id="phoneError" role="alert"></div>
     </form>
@@ -248,9 +261,10 @@
         <button type="button" class="link-btn" id="changePhone">Змінити номер</button>
       </div>
 
-      <label for="guardian">ПІБ супровідника</label>
-      <input id="guardian" autocomplete="name" placeholder="Іваненко Марія Петрівна" required>
-      <p class="field-note" id="guardianNote" hidden>Для вже зареєстрованого номера супровідник не змінюється.</p>
+      <div id="guardianBlock">
+        <label for="guardian">ПІБ супровідника</label>
+        <input id="guardian" autocomplete="name" placeholder="Іваненко Марія Петрівна" required>
+      </div>
 
       <label>Ім’я дитини</label>
       <p class="age-hint" id="ageHint" hidden></p>
@@ -269,7 +283,7 @@
     <div class="ticket">
       <div class="ticket-inner">
         <div id="qr"></div>
-        <ul class="kids" id="kids"></ul>
+        <p class="ticket-kids" id="kids"></p>
         <div class="ticket-event">
           <span class="ev-title"></span>
           <small class="ev-when"></small>
@@ -367,7 +381,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     .then(applyEvent)
     .catch(() => applyEvent({}));
   const msg = ex => String(ex && ex.message || ex).replace(/^Error:\s*/, '');
-  let state = { phone: '', guardian: '', existing: false };
+  let state = { phone: '', existing: false, session: '' };
 
   // ---------- Анімації ----------
   function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
@@ -513,6 +527,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   setTimeout(() => { if (!seatsKnown) { seatsKnown = true; lockContinue(false); } }, 12000);
   setInterval(() => { if (!document.hidden && !$('phoneView').hidden) refreshSeats(); }, 30000);
 
+  // ---------- Захист від ботів (Cloudflare Turnstile) ----------
+  let captchaToken = '', captchaWidget = null, captchaWaiters = [];
+  window.onTurnstileLoad = () => {
+    captchaWidget = turnstile.render('#captcha', {
+      sitekey: window.TURNSTILE_SITEKEY,
+      appearance: 'interaction-only',     // показується лише коли треба натиснути
+      size: 'flexible',
+      language: 'uk',
+      callback: t => { captchaToken = t; captchaWaiters.splice(0).forEach(f => f(t)); },
+      'expired-callback': () => { captchaToken = ''; },
+      'error-callback': () => { captchaToken = ''; }
+    });
+  };
+  function getCaptcha() {
+    if (!window.TURNSTILE_SITEKEY) return Promise.resolve('');
+    if (captchaToken) return Promise.resolve(captchaToken);
+    return new Promise((resolve, reject) => {
+      captchaWaiters.push(resolve);
+      setTimeout(() => reject(new Error('Підтвердіть, що ви не робот (перевірка над кнопкою), і спробуйте ще раз.')), 20000);
+    });
+  }
+  function resetCaptcha() {
+    captchaToken = '';
+    if (captchaWidget !== null && window.turnstile) turnstile.reset(captchaWidget);
+  }
+
   // ---------- Крок 1 ----------
   $('phoneForm').onsubmit = async (e) => {
     e.preventDefault();
@@ -520,16 +560,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     setBusy($('continueBtn'), true, 'Перевіряємо…');
     seatsLoading(true);
     try {
-      const res = await call('lookupPhone', { phone: $('phone').value });
+      const captcha = await getCaptcha();
+      const res = await call('lookupPhone', { phone: $('phone').value, captcha: captcha });
       state.phone = res.phone;
+      state.session = res.session;
       state.canAdd = res.canAdd;
       setSeats(res.left);
       if (res.found) {
-        state.guardian = res.guardian;
         state.existing = true;
         showQr(res, 'Ви вже зареєстровані');
       } else {
-        state.guardian = '';
         state.existing = false;
         openForm();
       }
@@ -537,6 +577,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       showError($('phoneError'), msg(ex));
       replay($('phone'), 'shake');
     }
+    resetCaptcha();          // токен одноразовий — готуємо новий для наступної перевірки
     seatsLoading(false);
     lockContinue(false);
   };
@@ -576,9 +617,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   function openForm() {
     $('phoneShown').textContent = state.phone;
-    $('guardian').value = state.guardian;
-    $('guardian').readOnly = state.existing;
-    $('guardianNote').hidden = !state.existing;
+    $('guardianBlock').hidden = state.existing;     // супровідник уже записаний у таблиці
+    if (!state.existing) $('guardian').value = '';
     childrenBox.innerHTML = '';
     addChild();
     showError($('error'), '');
@@ -601,12 +641,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     setBusy($('submit'), true, 'Зберігаємо…');
     seatsLoading(true);
     try {
-      const res = await call('register', { form: {
+      const res = await call('register', { session: state.session, form: {
         phone: state.phone,
-        guardian: $('guardian').value,
+        guardian: state.existing ? '' : $('guardian').value,
         children: [...childrenBox.querySelectorAll('input')].map(i => i.value)
       } });
-      state.guardian = res.guardian;
       state.existing = true;
       state.canAdd = res.canAdd;
       setSeats(res.left);
@@ -642,25 +681,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (q.isDark(r, c)) g.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
     cv.addEventListener('contextmenu', e => e.preventDefault());
     qr.append(cv);
-    const ul = $('kids');
-    ul.innerHTML = '';
-    res.children.forEach((c, i) => {
-      const li = document.createElement('li');
-      const name = document.createElement('span');
-      name.textContent = typeof c === 'string' ? c : c.name;
-      li.append(name);
-      if (typeof c !== 'string' && c.arrivedAt) {
-        const ok = document.createElement('span');
-        ok.className = 'kid-check';
-        ok.textContent = '✓';
-        ok.title = 'Відмічено о ' + c.arrivedAt;
-        ok.setAttribute('aria-label', 'відмічено');
-        li.append(ok);
-      }
-      li.className = 'enter';
-      li.style.animationDelay = (350 + i * 90) + 'ms';
-      ul.append(li);
-    });
+    // Імена дітей не показуємо — лише кількість і скільки вже відмічено
+    const k = $('kids');
+    k.textContent = 'Дітей у реєстрації: ' + res.kids;
+    if (res.arrived) {
+      const s = document.createElement('span');
+      s.className = 'in';
+      s.textContent = '✓ Уже прийшли: ' + res.arrived;
+      k.append(s);
+    }
+    replay(k, 'enter');
     $('code').textContent = 'Код ' + res.code;
     show('doneView');
     replay(document.querySelector('.ticket'), 'pop');
@@ -670,7 +700,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   $('moreKids').onclick = openForm;
   $('otherPhone').onclick = () => {
-    state = { phone: '', guardian: '', existing: false, left: state.left, canAdd: undefined };
+    state = { phone: '', existing: false, left: state.left, canAdd: undefined, session: '' };
     $('phone').value = '';
     show('phoneView');
     $('phone').focus();
