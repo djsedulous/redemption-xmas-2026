@@ -79,7 +79,13 @@
   .ticket { background: var(--sun); border-radius: 22px; padding: 18px; margin: 8px 0 18px; }
   .ticket-inner { background: #FFFFFF; border-radius: 14px; padding: 20px; text-align: center; color: #1D2748; }
   #qr { display: inline-block; }
-  #qr img { width: 240px; height: 240px; image-rendering: pixelated; display: block; }
+  /* QR — це малюнок на canvas, а не картинка: утримання не відкриває меню «Відкрити / Зберегти»
+     і посилання з коду на телефоні власника */
+  #qr, #qr canvas {
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #qr canvas { width: 240px; height: 240px; image-rendering: pixelated; display: block; pointer-events: none; }
   .kids { margin: 14px 0 0; padding: 0; list-style: none; font-weight: 800; font-size: 20px; }
   .code { color: #5B6585; font-size: 13px; margin-top: 10px; letter-spacing: .05em; }
   .note { color: var(--muted); margin: 0; }
@@ -255,7 +261,7 @@
   <!-- Крок 3: QR -->
   <section id="doneView" hidden>
     <h1 id="doneTitle">Ваш QR-код</h1>
-    <p class="lead">Покажіть його на вході. Збережіть: зробіть скриншот або натисніть на код і утримуйте.</p>
+    <p class="lead">Покажіть його на вході. Щоб не загубити, зробіть скриншот екрана.</p>
     <div class="ticket">
       <div class="ticket-inner">
         <div id="qr"></div>
@@ -613,10 +619,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     const q = qrcode(0, 'M');
     q.addData(res.url);
     q.make();
-    const img = document.createElement('img');
-    img.src = q.createDataURL(10, 4);
-    img.alt = 'QR-код для входу';
-    qr.append(img);
+    // Малюємо на canvas (без посилання й без меню при утриманні)
+    const cell = 10, margin = 4, n = q.getModuleCount();
+    const size = (n + margin * 2) * cell;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = size;
+    cv.setAttribute('role', 'img');
+    cv.setAttribute('aria-label', 'QR-код для входу');
+    const g = cv.getContext('2d');
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, size, size);
+    g.fillStyle = '#000000';
+    for (let r = 0; r < n; r++)
+      for (let c = 0; c < n; c++)
+        if (q.isDark(r, c)) g.fillRect((c + margin) * cell, (r + margin) * cell, cell, cell);
+    cv.addEventListener('contextmenu', e => e.preventDefault());
+    qr.append(cv);
     const ul = $('kids');
     ul.innerHTML = '';
     res.children.forEach((c, i) => {
@@ -639,6 +656,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $('code').textContent = 'Код ' + res.code;
     show('doneView');
     replay(document.querySelector('.ticket'), 'pop');
+    document.querySelector('.ticket').oncontextmenu = e => e.preventDefault();
     if (navigator.vibrate) navigator.vibrate(60);
   }
 
