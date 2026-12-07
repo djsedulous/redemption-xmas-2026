@@ -205,6 +205,8 @@
     background-size: 200% 100% !important; animation: shimmer 1.2s linear infinite; border-radius: 8px;
   }
   .updating { animation: pulse 1s ease-in-out infinite; }
+  .age { margin: 10px 0 0; font-weight: 800; color: var(--ink); }
+  .age-hint { color: var(--muted); font-size: 14px; margin: -2px 0 8px; }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
@@ -222,6 +224,7 @@
       <p class="event-kicker">Реєстрація на захід</p>
       <h1 id="eventTitle"></h1>
       <div class="when"><span class="date" id="eventDate"></span><span class="time" id="eventTime"></span></div>
+      <p class="age" id="ageLine" hidden></p>
       <p class="seats seats-top" id="seatsTop" hidden></p>
     </div>
     <p class="lead">Введіть номер телефону. Якщо ви вже реєструвалися, одразу покажемо ваш QR-код.</p>
@@ -250,6 +253,7 @@
       <p class="field-note" id="guardianNote" hidden>Для вже зареєстрованого номера супровідник не змінюється.</p>
 
       <label>Ім’я дитини</label>
+      <p class="age-hint" id="ageHint" hidden></p>
       <div id="children"></div>
       <button type="button" class="link-btn" id="addChild">+ Додати ще дитину</button>
 
@@ -307,12 +311,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // Запасні значення — якщо файл не завантажиться
   const EVENT_DEFAULTS = {
     title: 'Реєстрація на захід', date: '', time: '',
-    place: '', address: '', map: '', background: '', organizer: '', phone: ''
+    place: '', address: '', map: '', background: '', organizer: '', phone: '', age: ''
   };
   let EVENT = EVENT_DEFAULTS;
 
   function applyEvent(ev) {
     EVENT = Object.assign({}, EVENT_DEFAULTS, ev);
+    $('ageLine').textContent = EVENT.age;
+    $('ageLine').hidden = !EVENT.age;
+    $('ageHint').textContent = EVENT.age;
+    $('ageHint').hidden = !EVENT.age;
     const when = [EVENT.date, EVENT.time].filter(Boolean);
     $('eventTitle').textContent = EVENT.title;
     $('eventDate').textContent = EVENT.date;
