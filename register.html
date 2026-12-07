@@ -385,6 +385,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // ---------- Анімації ----------
   function replay(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
+  function focusField(el) {
+    // після перемикання екрана — фокус і курсор у кінець поля
+    requestAnimationFrame(() => {
+      el.focus({ preventScroll: true });
+      try { const n = el.value.length; el.setSelectionRange(n, n); } catch (e) {}
+    });
+  }
   function show(view) {
     ['phoneView', 'formView', 'doneView'].forEach(v => { if (v !== view) $(v).hidden = true; });
     $(view).hidden = false;
@@ -508,6 +515,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   // Блокуємо лише кнопку — номер можна вводити, поки рахуються місця
   function lockContinue(on) {
     const b = $('continueBtn');
+    $('phoneForm').classList.remove('is-busy');   // поле номера завжди доступне
     b.disabled = on;
     b.setAttribute('aria-busy', on ? 'true' : 'false');
     b.textContent = '';
@@ -633,7 +641,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     (state.existing ? childrenBox.querySelector('input') : $('guardian')).focus();
   }
 
-  $('changePhone').onclick = () => { show('phoneView'); $('phone').focus(); refreshSeats(); };
+  $('changePhone').onclick = () => { show('phoneView'); focusField($('phone')); refreshSeats(); };
 
   $('form').onsubmit = async (e) => {
     e.preventDefault();
@@ -703,7 +711,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     state = { phone: '', existing: false, left: state.left, canAdd: undefined, session: '' };
     $('phone').value = '';
     show('phoneView');
-    $('phone').focus();
+    focusField($('phone'));
     refreshSeats();
   };
 </script>
