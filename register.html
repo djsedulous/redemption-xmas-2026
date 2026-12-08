@@ -633,8 +633,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     if (!ageRule) return '';
     const a = ageOn(value);
     if (a < ageRule.min || a > ageRule.max) {
-      return (a < 0 ? 'Дата ще не настала.' : 'На день заходу виповниться ' + a + ' ' + plural(a, 'рік', 'роки', 'років') + '.') +
-             ' Програма для дітей від ' + ageRule.min + ' до ' + ageRule.max + ' років.';
+      return 'Програма для дітей від ' + ageRule.min + ' до ' + ageRule.max + ' років.';
     }
     return '';
   }
