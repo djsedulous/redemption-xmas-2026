@@ -969,7 +969,8 @@
       const text = document.createElement('span');
       const name = document.createElement('div'); name.className = 'kid-name'; name.textContent = k.name;
       const time = document.createElement('div'); time.className = 'kid-time';
-      time.textContent = k.arrivedAt ? 'Прийшов(ла) о ' + k.arrivedAt : 'Ще не відмічено';
+      time.textContent = (k.age !== null && k.age !== undefined ? k.age + ' р. · ' : '') +
+        (k.arrivedAt ? 'Прийшов(ла) о ' + k.arrivedAt : 'Ще не відмічено');
       text.append(name, time);
       label.append(cb, mark, text);
       if (isAdmin()) {
