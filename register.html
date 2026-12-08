@@ -14,7 +14,7 @@
 <script>
   // ↓↓↓ Посилання веб-застосунку Apps Script (те саме, що в checkin.html)
   // ↓↓↓ Cloudflare Turnstile: Site Key (публічний ключ). Порожньо — перевірка вимкнена.
-  window.TURNSTILE_SITEKEY = '0x4AAAAAAGkEtSEyGr_jtYsE';
+  window.TURNSTILE_SITEKEY = '';
   if (window.TURNSTILE_SITEKEY) {
     const ts = document.createElement('script');
     ts.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
@@ -64,8 +64,14 @@
     background: var(--surface); border: 2px solid var(--line); border-radius: 12px; padding: 10px 14px;
   }
   .phone-line strong { font-size: 19px; }
-  .child { display: flex; gap: 8px; margin-bottom: 8px; }
-  .child input { flex: 1; }
+  .child { display: flex; gap: 8px; margin-bottom: 12px; align-items: flex-start; }
+  .child-fields { flex: 1; display: grid; gap: 6px; min-width: 0; }
+  .dob { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; font-weight: 700; margin: 0; }
+  .dob span { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .dob input { min-width: 0; padding: 10px 12px; }
+  input.invalid { border-color: var(--error); }
+  .child-err { color: var(--error); font-size: 14px; font-weight: 700; margin: 0; }
+  .child + .child { padding-top: 12px; border-top: 2px dashed var(--line); }
   .icon-btn {
     flex: 0 0 48px; border: 2px solid var(--line); background: var(--surface);
     color: var(--muted); border-radius: 12px; font-size: 22px; cursor: pointer;
@@ -506,7 +512,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   }
   function refreshSeats(early) {
     seatsLoading(true);
-    return (early || call('status', {})).then(r => setSeats(r.left)).catch(() => {}).finally(() => seatsLoading(false));
+    return (early || call('status', {})).then(r => { setSeats(r.left); if (r.age) setAgeRule(r.age); })
+      .catch(() => {}).finally(() => seatsLoading(false));
   }
 
   // Форма показується, щойно є опис заходу (він статичний і приходить миттєво).
@@ -592,13 +599,80 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
   // ---------- Крок 2 ----------
   const childrenBox = $('children');
+  // ---------- Вік ----------
+  // Правило приходить із сервера (status): { min, max, on: 'РРРР-ММ-ДД' }
+  let ageRule = null;
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  function ymd(y, m, d) { return y + '-' + pad2(m) + '-' + pad2(d); }
+  function birthBounds() {
+    if (!ageRule) return null;
+    const [y, m, d] = ageRule.on.split('-').map(Number);
+    // найстарша: народжена на день пізніше, ніж (max+1) років тому; наймолодша: рівно min років тому
+    const old = new Date(Date.UTC(y - ageRule.max - 1, m - 1, d + 1));
+    return {
+      min: ymd(old.getUTCFullYear(), old.getUTCMonth() + 1, old.getUTCDate()),
+      max: ymd(y - ageRule.min, m, d)
+    };
+  }
+  function ageOn(birth) {
+    const [by, bm, bd] = birth.split('-').map(Number);
+    const [y, m, d] = ageRule.on.split('-').map(Number);
+    let a = y - by;
+    if (m < bm || (m === bm && d < bd)) a--;
+    return a;
+  }
+  function setAgeRule(rule) {
+    ageRule = rule;
+    const b = birthBounds();
+    if (b) childrenBox.querySelectorAll('input[type=date]').forEach(i => { i.min = b.min; i.max = b.max; });
+  }
+  // Повертає текст помилки або ''
+  function checkBirth(value) {
+    if (!value) return 'Вкажіть дату народження.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Перевірте дату народження.';
+    if (!ageRule) return '';
+    const a = ageOn(value);
+    if (a < ageRule.min || a > ageRule.max) {
+      return (a < 0 ? 'Дата ще не настала.' : 'На день заходу виповниться ' + a + ' ' + plural(a, 'рік', 'роки', 'років') + '.') +
+             ' Програма для дітей від ' + ageRule.min + ' до ' + ageRule.max + ' років.';
+    }
+    return '';
+  }
+  function validateRow(row, show) {
+    const name = row.querySelector('.kid-name').value.trim();
+    const date = row.querySelector('input[type=date]');
+    const err = row.querySelector('.child-err');
+    const problem = (name || date.value) ? checkBirth(date.value) : '';
+    if (show) {
+      date.classList.toggle('invalid', !!problem);
+      err.textContent = problem; err.hidden = !problem;
+    }
+    return problem;
+  }
+
   function addChild(value) {
     const row = document.createElement('div');
     row.className = 'child';
+    const fields = document.createElement('div');
+    fields.className = 'child-fields';
     const input = document.createElement('input');
+    input.className = 'kid-name';
     input.placeholder = 'Ім’я дитини';
     input.value = value || '';
     input.setAttribute('aria-label', 'Ім’я дитини');
+    const dob = document.createElement('label');
+    dob.className = 'dob';
+    const cap = document.createElement('span'); cap.textContent = 'Дата народження';
+    const date = document.createElement('input');
+    date.type = 'date';
+    const b = birthBounds();
+    if (b) { date.min = b.min; date.max = b.max; }
+    date.addEventListener('change', () => validateRow(row, true));
+    date.addEventListener('blur', () => validateRow(row, true));
+    dob.append(cap, date);
+    const err = document.createElement('p');
+    err.className = 'child-err'; err.hidden = true; err.setAttribute('role', 'alert');
+    fields.append(input, dob, err);
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'icon-btn'; del.textContent = '×';
     del.setAttribute('aria-label', 'Прибрати дитину');
@@ -607,9 +681,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         row.classList.add('leave');
         updateChildLimit();
         setTimeout(() => { row.remove(); updateChildLimit(); }, 220);
-      } else { input.value = ''; replay(input, 'shake'); }
+      } else {
+        input.value = ''; date.value = ''; validateRow(row, true); replay(input, 'shake');
+      }
     };
-    row.append(input, del);
+    row.append(fields, del);
     childrenBox.append(row);
     replay(row, 'enter');
     return input;
@@ -646,13 +722,24 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
   $('form').onsubmit = async (e) => {
     e.preventDefault();
     showError($('error'), '');
+    // перевірка віку до відправки
+    const bad = childRows().find(r => validateRow(r, true));
+    if (bad) {
+      const d = bad.querySelector('input[type=date]');
+      replay(d, 'shake'); d.focus();
+      showError($('error'), 'Перевірте дату народження.');
+      return;
+    }
     setBusy($('submit'), true, 'Зберігаємо…');
     seatsLoading(true);
     try {
       const res = await call('register', { session: state.session, form: {
         phone: state.phone,
         guardian: state.existing ? '' : $('guardian').value,
-        children: [...childrenBox.querySelectorAll('input')].map(i => i.value)
+        children: childRows().map(r => ({
+          name: r.querySelector('.kid-name').value,
+          birth: r.querySelector('input[type=date]').value
+        }))
       } });
       state.existing = true;
       state.canAdd = res.canAdd;
